@@ -1,0 +1,14 @@
+node_modules/
+chrome-profile/
+edge-profile/
+
+# 运行时生成的本地状态（含你的课程信息，别提交）
+chapters.json
+progress.json
+answers.json
+quiz_*.json
+quiz.json
+*.log
+tmp*.*
+.DS_Store
+Thumbs.db

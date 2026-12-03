@@ -1,0 +1,38 @@
+{
+  "name": "cx-auto",
+  "version": "1.0.0",
+  "description": "学习通（超星）网页版自动刷课：基于 Chrome DevTools Protocol 驱动 DOM，零依赖",
+  "type": "module",
+  "bin": {
+    "cx": "cx.mjs",
+    "cx-auto": "auto.mjs",
+    "cdp": "cdp.mjs"
+  },
+  "scripts": {
+    "list": "node cx.mjs list",
+    "auto": "node auto.mjs",
+    "state": "node cx.mjs state"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "chaoxing",
+    "xuexitong",
+    "cdp",
+    "chrome-devtools-protocol",
+    "automation",
+    "browser-automation"
+  ],
+  "license": "MIT",
+  "files": [
+    "lib/cdp.mjs",
+    "cdp.mjs",
+    "cx.mjs",
+    "auto.mjs",
+    "tools/start-chrome.ps1",
+    "README.md",
+    "README_EN.md",
+    "LICENSE"
+  ]
+}
