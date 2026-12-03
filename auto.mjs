@@ -162,7 +162,8 @@ async function main() {
     while (Date.now() < deadline) {
       const s = JSON.parse(await ev(c, STATUS_JS));
       if (s.none) { log('  这节没有视频'); finished = true; break; }
-      if (s.done) { log(`  视频已完成 ${Math.round(s.ct)}/${Math.round(s.dur)}`); finished = true; break; }
+      // 页面上的「任务点已完成」文案不可靠（有时未播完也显示已完成），必须以播放进度为准
+      if (s.done && s.dur && s.ct >= s.dur * 0.98) { log(`  视频已完成 ${Math.round(s.ct)}/${Math.round(s.dur)}`); finished = true; break; }
       if (s.dur && s.ct >= s.dur - 2) { log(`  视频到底 ${Math.round(s.ct)}/${Math.round(s.dur)}`); finished = true; break; }
       if (Math.abs(s.ct - seen.last) < 1) seen.stall++; else seen.stall = 0;
       seen.last = s.ct;
