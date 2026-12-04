@@ -159,9 +159,17 @@ async function main() {
     const seen = { last: -1, stall: 0, line: 0 };
     const deadline = Date.now() + 60 * 60000;
     let finished = false;
+    let blank = 0;
     while (Date.now() < deadline) {
       const s = JSON.parse(await ev(c, STATUS_JS));
-      if (s.none) { log('  这节没有视频'); finished = true; break; }
+      // 刚进小节时视频 iframe 常常还没加载出来：连续 8 次（约 40s）都为空才认为这节没有视频
+      if (s.none) {
+        if (++blank < 8) { await sleep(5000); continue; }
+        log('  这节没有视频（等 40s 仍为空）');
+        finished = true;
+        break;
+      }
+      blank = 0;
       // 页面上的「任务点已完成」文案不可靠（有时未播完也显示已完成），必须以播放进度为准
       if (s.done && s.dur && s.ct >= s.dur * 0.98) { log(`  视频已完成 ${Math.round(s.ct)}/${Math.round(s.dur)}`); finished = true; break; }
       if (s.dur && s.ct >= s.dur - 2) { log(`  视频到底 ${Math.round(s.ct)}/${Math.round(s.dur)}`); finished = true; break; }
@@ -228,6 +236,13 @@ async function main() {
       const res = await ev(c, `(() => { ${DEEP_SRC} const d=deep(document); const t=(d.body.innerText||'').replace(/\\s+/g,' '); const m=t.match(/本次成绩[：:]\\s*([\\d.]+)/); return JSON.stringify({score:m?m[1]:null}); })()`);
       log('  成绩 ' + res);
       try { progress.scores[chapterId] = JSON.parse(res).score; } catch {}
+    }
+
+    if (dump.n === 0) {
+      // 有「章节测验」tab 却抓不到题 = 异常，不能假装完成（会让后面章节锁死）
+      const hasTab = Number(await ev(c, `(() => { const s = document.getElementById('dct2'); return s ? 1 : 0; })()`)) === 1;
+      if (hasTab) { log('  测验抓不到题（页面有测验 tab），本节不记完成，先停下'); break; }
+      log('  这节没有章节测验，直接记完成');
     }
 
     if (finished && chapterId && !progress.done.includes(chapterId)) progress.done.push(chapterId);
