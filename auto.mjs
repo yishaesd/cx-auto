@@ -228,11 +228,22 @@ async function main() {
     if (dump.n === 0) {
       // 有些课的测验模块是 work/index.html，needRedirect 会让它白屏；
       // 但它内部那个 mooc-ans/api/work 地址顶层打开是能渲染的，直接去那儿答题。
-      const wurl = await ev(c, `(() => {
-        const f = document.querySelector('#iframe'); const d = f && f.contentDocument; if (!d) return '';
-        for (const x of d.querySelectorAll('iframe')) { if ((x.src || '').includes('/api/work')) return x.src; }
-        return '';
-      })()`);
+      // 注意要递归找：外层几层里可能先撞上投票/报错之类的空框架。
+      const wurlJs = `(() => {
+        const found = [];
+        const walk = (d, depth) => {
+          if (!d || depth > 3) return;
+          for (const f of d.querySelectorAll('iframe')) {
+            const s = f.getAttribute('src') || '';
+            if (s && /\\/api\\/work/.test(s)) { found.push(new URL(s, location.origin).href); return; }
+            try { if (f.contentDocument) walk(f.contentDocument, depth + 1); } catch (e) {}
+          }
+        };
+        walk(document, 0);
+        return found[0] || '';
+      })()`;
+      let wurl = await ev(c, wurlJs);
+      if (!wurl) { await sleep(6000); wurl = await ev(c, wurlJs); }
       if (wurl) {
         log('  测验模块白屏，直接打开题目页');
         await nav(c, wurl);
@@ -270,11 +281,19 @@ async function main() {
       })()`;
       log('  作答 ' + (await ev(c, fill)));
 
-      await ev(c, `(() => { ${DEEP_SRC} const d=deep(document); const els=[...d.querySelectorAll('a,button,input,span,div')].filter((e)=>e.offsetParent!==null); const sub=els.find((e)=>/^(提交|交卷)$/.test((e.innerText||e.value||'').trim())); if(!sub) return 'noSub'; sub.click(); return 'sub'; })()`);
-      await sleep(2500);
-      await ev(c, `(() => { ${DEEP_SRC} const d=deep(document); const ok=[...d.querySelectorAll('a,button,input,span,div')].filter((e)=>e.offsetParent!==null && /^(确定|确认)$/.test((e.innerText||e.value||'').trim())); if(ok[0]) ok[0].click(); return 1; })()`);
+      // 提交后页面常常立刻跳转，Execution context 会被销毁；
+      // 所以下面每一步都要容错，别让整轮因为一次「上下文丢了」而挂掉
+      const evSafe = async (js) => { try { return await ev(c, js); } catch (e) { return ''; } };
+      await evSafe(`(() => { ${DEEP_SRC} const d=deep(document); const els=[...d.querySelectorAll('a,button,input,span,div')].filter((e)=>e.offsetParent!==null); const sub=els.find((e)=>/^(提交|交卷)$/.test((e.innerText||e.value||'').trim())); if(!sub) return 'noSub'; sub.click(); return 'sub'; })()`);
+      await sleep(3000);
+      await evSafe(`(() => { ${DEEP_SRC} const d=deep(document); const ok=[...d.querySelectorAll('a,button,input,span,div')].filter((e)=>e.offsetParent!==null && /^(确定|确认)$/.test((e.innerText||e.value||'').trim())); if(ok[0]) ok[0].click(); return 1; })()`);
       await sleep(6000);
-      const res = await ev(c, `(() => { ${DEEP_SRC} const d=deep(document); const t=(d.body.innerText||'').replace(/\\s+/g,' '); const m=t.match(/本次成绩[：:]\\s*([\\d.]+)/); return JSON.stringify({score:m?m[1]:null}); })()`);
+      let res = '';
+      for (let k = 0; k < 4 && !res; k++) {
+        res = await evSafe(`(() => { ${DEEP_SRC} const d=deep(document); const t=(d.body.innerText||'').replace(/\\s+/g,' '); const m=t.match(/本次成绩[：:]\\s*([\\d.]+)/); return m ? JSON.stringify({score:m[1]}) : ''; })()`);
+        if (!res) await sleep(3000);
+      }
+      if (!res) res = '{"score":null}';
       log('  成绩 ' + res);
       try { progress.scores[chapterId] = JSON.parse(res).score; } catch {}
     }
