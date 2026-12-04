@@ -75,7 +75,15 @@ async function main() {
     if (progress.done.includes(id)) { i++; continue; }
     log(`=== [${i}] ${ch.title}`);
     await nav(ch.href);
-    await sleep(9000);
+    await sleep(6000);
+    // 直接导航有时会被踢回目录页（iframe 数为 0）：改成点目录里对应的链接进小节
+    for (let k = 0; k < 3; k++) {
+      const frames = Number(await ev(`document.querySelectorAll('iframe').length`)) || 0;
+      if (frames > 0) break;
+      await ev(`(() => { const a=[...document.querySelectorAll('a')].find((x)=>((x.getAttribute('href')||'').includes('chapterId=${id}'))); if (a) { a.click(); return 1; } return 0; })()`);
+      await sleep(7000);
+    }
+    await sleep(3000);
     count++;
     idle = 0;
 
@@ -108,6 +116,23 @@ async function main() {
         }
         if (s.p) await ev(`(() => {${VID_SRC} const r=vid(); r.v.muted=true; const b=r.d.querySelector('.vjs-big-play-button'); if(b)b.click(); r.v.play().catch(()=>{}); return 1; })()`);
         await sleep(10000);
+      }
+
+      // 播完不等于服务端记了账（12.9 的坑）：banner 没变「任务点已完成」就从头重播一遍
+      const bannerDone = async () => Number(await ev(`(() => { const f=document.getElementById('iframe'); const d=f&&f.contentDocument; const t=(document.body.innerText||'')+(d?(d.body.innerText||''):''); return /任务点已完成/.test(t) ? 1 : 0; })()`)) === 1;
+      let counted = false;
+      for (let k = 0; k < 10; k++) { if (await bannerDone()) { counted = true; break; } await sleep(6000); }
+      if (!counted) {
+        log('  视频播完但服务端没记完成，从头重播一遍');
+        await ev(`(() => {${VID_SRC} const r=vid(); const v=r.v; v.muted=true; try{ v.currentTime=0; }catch(e){} v.play().catch(()=>{}); return 1; })()`);
+        const t1 = Date.now();
+        while (Date.now() - t1 < 50 * 60000) {
+          const s2 = JSON.parse(await ev(`(() => {${VID_SRC} const r=vid(); if(!r) return JSON.stringify({none:true}); return JSON.stringify({ct:r.v.currentTime,dur:r.v.duration}); })()`));
+          if (s2.none) break;
+          if (s2.dur && s2.ct >= s2.dur - 2) { log(`  video re-end ${Math.round(s2.ct)}/${Math.round(s2.dur)}`); break; }
+          await sleep(10000);
+        }
+        for (let k = 0; k < 10; k++) { if (await bannerDone()) { log('  重播后已记完成'); break; } await sleep(6000); }
       }
     }
 
@@ -177,7 +202,15 @@ async function main() {
     // 提交：点「提交」后页面可能立刻跳转（Execution context 被销毁），
     // 所以每一步都 try/catch，别让一次上下文切换把整轮跑挂掉
     const evSafe = async (js) => { try { return await ev(js); } catch (e) { return ''; } };
-    await evSafe(`(() => {${DEEP_SRC} const d=deep(document); const els=[...d.querySelectorAll('a,button,input,span,div')].filter((e)=>e.offsetParent!==null); const sub=els.find((e)=>/(提交|交卷)/.test((e.innerText||e.value||'').trim())); if(!sub) return 'noSub'; sub.click(); return 'sub'; })()`);
+    // 提交：优先点真正的按钮（a.Btn_blue_1）；DIV.ZY_sub 那种容器文字里也含「提交」，
+    // 点它没用，会把这一节拖成「提交失败」
+    await evSafe(`(() => {${DEEP_SRC} const d=deep(document);
+      const cand=[...d.querySelectorAll('a.Btn_blue_1, a.workBtnIn, a, button, input[type=button], input[type=submit]')]
+        .filter((e)=>e.offsetParent!==null);
+      let sub=cand.find((e)=>/^(提交|交卷)$/.test((e.innerText||e.value||'').trim()));
+      if(!sub) sub=cand.find((e)=>/(提交|交卷)/.test((e.innerText||e.value||'').trim()));
+      if(!sub) return 'noSub';
+      sub.click(); return 'sub'; })()`);
     await sleep(3000);
     await evSafe(`(() => {${DEEP_SRC} const d=deep(document); const ok=[...d.querySelectorAll('a,button,input,span,div')].filter((e)=>e.offsetParent!==null && /^(确定|确认)$/.test((e.innerText||e.value||'').trim())); if(ok[0]) ok[0].click(); return 1; })()`);
     await sleep(6000);
