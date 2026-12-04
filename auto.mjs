@@ -201,6 +201,23 @@ async function main() {
     }
     fs.writeFileSync(`quiz_${chapterId}.json`, JSON.stringify(dump, null, 1));
 
+    if (dump.n === 0) {
+      // 有些课的测验模块是 work/index.html，needRedirect 会让它白屏；
+      // 但它内部那个 mooc-ans/api/work 地址顶层打开是能渲染的，直接去那儿答题。
+      const wurl = await ev(c, `(() => {
+        const f = document.querySelector('#iframe'); const d = f && f.contentDocument; if (!d) return '';
+        for (const x of d.querySelectorAll('iframe')) { if ((x.src || '').includes('/api/work')) return x.src; }
+        return '';
+      })()`);
+      if (wurl) {
+        log('  测验模块白屏，直接打开题目页');
+        await nav(c, wurl);
+        await sleep(6000);
+        dump = JSON.parse(await ev(c, DUMP_JS));
+        fs.writeFileSync(`quiz_${chapterId}.json`, JSON.stringify(dump, null, 1));
+        log(`  测验题数 ${dump.n}（直连题目页）`);
+      }
+    }
     if (dump.n > 0) {
       const mine = answers[chapterId] || {};
       const map = {};
