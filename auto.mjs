@@ -16,7 +16,25 @@
 //   answers.json    可选，人工答案库 { "<chapterId>": { "<题目id>": "ABC" } }
 //   quiz_<id>.json  每节导出的题目快照
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { open, ev, nav, sleep, courseUrl } from './lib/cdp.mjs';
+
+// 标签页不可见时学习通会暂停视频；Windows 上试着把浏览器窗口拉回前台（60s 最多试一次）
+let lastFocusTry = 0;
+async function tryFocus(c, log) {
+  if (process.platform !== 'win32') { log('  ⚠ 标签页不可见，视频可能停住（请让窗口保持可见）'); return; }
+  if (Date.now() - lastFocusTry < 60000) return;
+  lastFocusTry = Date.now();
+  let title = '';
+  try { title = String(await ev(c, 'document.title')); } catch {}
+  const script = new URL('./tools/focus-chrome.ps1', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Title', title], { encoding: 'utf8', timeout: 20000 });
+    log('  ⚠ 窗口被挡住/最小化，尝试拉前台：' + out.trim());
+  } catch (e) {
+    log('  ⚠ 窗口不可见且拉前台失败，请手动点一下浏览器窗口（视频会停住）');
+  }
+}
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -53,6 +71,7 @@ const STATUS_JS = `(() => {
     err: r.v.error && r.v.error.code,
     done: /任务点已完成/.test(t),
     bad: /网络错误|加载失败/.test(t),
+    hidden: document.visibilityState === 'hidden',
   });
 })()`;
 
@@ -170,6 +189,11 @@ async function main() {
         break;
       }
       blank = 0;
+      // 标签页藏起来（Chrome 被最小化 / 被别的窗口完全挡住）时，学习通播放器会立刻暂停，
+      // 表现在界面上就是「一直在等、进度不动」。这里试着把浏览器窗口拉到前台。
+      if (s.hidden) {
+        await tryFocus(c, log);
+      }
       // 页面上的「任务点已完成」文案不可靠（有时未播完也显示已完成），必须以播放进度为准
       if (s.done && s.dur && s.ct >= s.dur * 0.98) { log(`  视频已完成 ${Math.round(s.ct)}/${Math.round(s.dur)}`); finished = true; break; }
       if (s.dur && s.ct >= s.dur - 2) { log(`  视频到底 ${Math.round(s.ct)}/${Math.round(s.dur)}`); finished = true; break; }
